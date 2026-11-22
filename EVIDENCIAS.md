@@ -10,8 +10,8 @@ Render: https://u4p3-prado-diaz-bernardo.onrender.com
 | #  | Punto                                              | Minuto   | Captura                          |
 |----|----------------------------------------------------|----------|----------------------------------|
 | 1  | Presentación con nombre, grupo y GitHub            | 00:00:00 | —                                |
-| 2  | Paso 02: migrate de la tabla Categoria OK          |          | evidencias/02-migrate.png        |
-| 3  | Paso 03: migración que copia categorías OK         |          | evidencias/03-copiar.png         |
+| 2  | Paso 02: migrate de la tabla Categoria OK          |    13:00      | evidencias/02-migrate.png        |
+| 3  | Paso 03: migración que copia categorías OK         |     19:14     | evidencias/03-copiar.png         |
 | 4  | Paso 04: quitar texto y renombrar, sin cambios     |          | evidencias/04-renombrar.png      |
 | 5  | Paso 05: SQL de los 2 índices (sqlmigrate)         |          | evidencias/05-indices.png        |
 | 6  | Paso 06: /admin con Categorias, Facturas, Servicios|          | evidencias/06-admin.png          |
