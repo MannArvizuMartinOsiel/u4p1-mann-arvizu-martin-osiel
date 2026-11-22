@@ -16,7 +16,7 @@ Render: https://u4p3-prado-diaz-bernardo.onrender.com
 | 5  | Paso 05: SQL de los 2 índices (sqlmigrate)         |   36:55       | evidencias/05-indices.png        |
 | 6  | Paso 06: /admin con Categorias, Facturas, Servicios|    45:35      | evidencias/06-admin.png          |
 | 7  | Paso 08: explico las 6 consultas de reportes.py    |      57:55    | —                                |
-| 8  | Paso 12: cargar_demo con tu usuario                |          | evidencias/12-cargar-demo.png    |
+| 8  | Paso 12: cargar_demo con tu usuario                |    1:29:40      | evidencias/12-cargar-demo.png    |
 | 9  | Paso 13: aviso rojo al borrar categoría con servicios |       | evidencias/13-categoria-aviso.png|
 | 10 | Paso 13: factura con 2 renglones y su total        |          | evidencias/13-factura.png        |
 | 11 | Paso 13: reportes 3 y 6 con empates en verde       |          | evidencias/13-reporte3.png y 13-reporte6.png |
