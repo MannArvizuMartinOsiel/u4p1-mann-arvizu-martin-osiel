@@ -16,8 +16,6 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.forms import UserCreationForm, AuthenticationForm
 # messages: mensajes flash que se muestran una sola vez
 from django.contrib import messages
-# Paginator: divide una lista larga en páginas
-from django.core.paginator import Paginator
 # los 3 modelos que usan estas vistas (DetalleFactura se usa a través de factura.detalles)
 from .models import Servicio, Categoria, Factura
 # los formularios: el de servicio que ya tenías y los 3 nuevos
@@ -42,24 +40,14 @@ def inicio(request):
     return render(request, 'core/inicio.html', contexto)
 
 
-# @login_required: si no hay sesión, manda a LOGIN_URL
+# @login_required: si no hay sesión, manda a LOGIN_URL en lugar de ejecutar la vista
 @login_required
-# servicios: el listado de la Semana 7, ahora también busca por categoría y trae la categoría en la misma consulta
+# servicios: el listado de servicios del usuario (versión de la Semana 6: sin búsqueda ni paginación)
 def servicios(request):
-    # select_related('categoria'): un JOIN trae servicio + categoría de una vez (sin esto, 1 consulta extra por renglón)
-    lista_servicios = Servicio.objects.filter(propietario=request.user).select_related('categoria').order_by('-creado_en', '-id')
-    # q: el texto del buscador; '' si no hay búsqueda
-    query = request.GET.get('q', '').strip()
-    # si el usuario escribió algo...
-    if query:
-        # Q(...) | Q(...): busca el texto en el título O en el nombre de la categoría
-        lista_servicios = lista_servicios.filter(Q(titulo__icontains=query) | Q(categoria__nombre__icontains=query))
-    # Paginator: páginas de 5 registros
-    paginator = Paginator(lista_servicios, 5)
-    # get_page: la página pedida en ?page=
-    pagina = paginator.get_page(request.GET.get('page'))
-    # render: la misma plantilla de la Semana 7 (con la columna Categoría nueva)
-    return render(request, 'core/servicios.html', {'servicios': pagina, 'query': query})
+    # filter(propietario=request.user): solo los servicios del usuario actual · select_related: trae la categoría en la misma consulta
+    lista_servicios = Servicio.objects.filter(propietario=request.user).select_related('categoria')
+    # render: dibuja el listado con TODOS los servicios de golpe
+    return render(request, 'core/servicios.html', {'servicios': lista_servicios})
 
 
 # @login_required: solo con sesión
