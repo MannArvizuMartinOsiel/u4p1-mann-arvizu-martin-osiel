@@ -1,26 +1,28 @@
-# csv: para armar el archivo .csv que se descarga desde cada reporte
 import csv
-# render, redirect, get_object_or_404: los mismos atajos de Django que ya usabas
+
+# render, redirect, get_object_or_404: atajos de Django para vistas comunes
 from django.shortcuts import render, redirect, get_object_or_404
-# HttpResponse: respuesta "a mano" (la usa la descarga CSV) · Http404: error "no existe"
+# HttpResponse: respuesta de descarga CSV · Http404: ruta de reporte inexistente
 from django.http import HttpResponse, Http404
-# connection: datos de la conexión (vista inicio) · transaction: guardar todo o nada · DatabaseError: errores de MySQL
+# connection: conexión a la base · transaction: guardar una factura completa · DatabaseError: error SQL
 from django.db import connection, transaction, DatabaseError
-# Sum, Count, F, Q: funciones del ORM para sumar, contar, usar columnas y combinar filtros · ProtectedError: aviso de PROTECT
+# Sum, Count, F, Q: agregaciones del ORM · ProtectedError: borrado bloqueado por una relación PROTECT
 from django.db.models import Sum, Count, F, Q, ProtectedError
-# login_required: decorador que exige sesión iniciada
+# login_required: decorador que exige sesión iniciada antes de entrar a la vista
 from django.contrib.auth.decorators import login_required
 # login: inicia la sesión de un usuario · logout: la cierra
 from django.contrib.auth import login, logout
-# UserCreationForm: registro listo · AuthenticationForm: inicio de sesión listo
+# UserCreationForm: formulario de registro listo · AuthenticationForm: formulario de inicio de sesión listo
 from django.contrib.auth.forms import UserCreationForm, AuthenticationForm
-# messages: mensajes flash que se muestran una sola vez
+# messages: mensajes flash que se muestran una sola vez y luego desaparecen
 from django.contrib import messages
-# los 3 modelos que usan estas vistas (DetalleFactura se usa a través de factura.detalles)
+# Paginator: divide una lista larga de registros en páginas de tamaño fijo
+from django.core.paginator import Paginator
+# modelos que usan las vistas
 from .models import Servicio, Categoria, Factura
-# los formularios: el de servicio que ya tenías y los 3 nuevos
+# formularios del catálogo y de las facturas
 from .forms import ServicioForm, CategoriaForm, FacturaForm, DetalleFormSet
-# reportes: el archivo nuevo con las consultas SQL escritas a mano
+# consultas SQL de los reportes
 from . import reportes as reportes_sql
 
 
@@ -42,359 +44,310 @@ def inicio(request):
 
 # @login_required: si no hay sesión, manda a LOGIN_URL en lugar de ejecutar la vista
 @login_required
-# servicios: el listado de servicios del usuario (versión de la Semana 6: sin búsqueda ni paginación)
+# servicios: la vista del listado, ahora con búsqueda y paginación
 def servicios(request):
-    # filter(propietario=request.user): solo los servicios del usuario actual · select_related: trae la categoría en la misma consulta
-    lista_servicios = Servicio.objects.filter(propietario=request.user).select_related('categoria')
-    # render: dibuja el listado con TODOS los servicios de golpe
-    return render(request, 'core/servicios.html', {'servicios': lista_servicios})
+    # filter(propietario=request.user): solo los servicios del usuario actual (Semana 6)
+    # order_by('-creado_en', '-id'): del más nuevo al más viejo; '-id' desempata si dos se crearon al mismo tiempo (paginar exige un orden fijo)
+    lista_servicios = Servicio.objects.filter(propietario=request.user).order_by('-creado_en', '-id')
+    # request.GET.get('q', ''): lee el texto buscado desde ?q=algo; '' si no hay búsqueda · strip() quita espacios sobrantes
+    query = request.GET.get('q', '').strip()
+    # si el usuario escribió algo en el buscador...
+    if query:
+        # titulo__icontains=query: WHERE titulo LIKE '%query%', sin distinguir mayúsculas/minúsculas
+        lista_servicios = lista_servicios.filter(titulo__icontains=query)
+    # Paginator(lista, 5): agrupa los resultados (ya filtrados) en páginas de 5 registros cada una
+    paginator = Paginator(lista_servicios, 5)
+    # request.GET.get('page'): lee el número de página desde la URL, ej. ?page=2
+    numero_pagina = request.GET.get('page')
+    # get_page(): devuelve la página pedida; si no es un número da la 1, y si se pasa del total da la última
+    pagina = paginator.get_page(numero_pagina)
+    # servicios: la página actual (se recorre igual que una lista) · query: para que el buscador recuerde lo escrito
+    return render(request, 'core/servicios.html', {'servicios': pagina, 'query': query})
 
 
-# @login_required: solo con sesión
+# @login_required: si nadie inició sesión, Django lo manda a LOGIN_URL (el login de /admin)
 @login_required
-# crear_servicio: no cambia respecto a la Semana 7
+# crear_servicio: la vista que atiende /servicios/nuevo/
 def crear_servicio(request):
-    # POST = el usuario envió el formulario
+    # request.method: distingue si el navegador pide el formulario (GET) o lo está enviando (POST)
     if request.method == 'POST':
-        # reconstruye el formulario con lo que tecleó
+        # ServicioForm(request.POST): reconstruye el formulario con los datos que el usuario tecleó
         form = ServicioForm(request.POST)
-        # valida tipos, obligatorios y clean_precio
+        # is_valid(): corre todas las validaciones del modelo (tipos, max_length, campos obligatorios)
         if form.is_valid():
-            # crea el objeto en memoria sin guardarlo todavía
+            # commit=False: crea el objeto Servicio en memoria SIN guardarlo todavía en MySQL
             nuevo = form.save(commit=False)
-            # el dueño lo pone la vista, no el formulario
+            # propietario: se asigna aquí, no en el formulario, para que nadie pueda falsificarlo
             nuevo.propietario = request.user
-            # ahora sí lo guarda en MySQL
+            # save(): ahora sí guarda el registro completo en MySQL
             nuevo.save()
-            # regresa al listado
+            # redirect('servicios'): evita reenvíos duplicados si el usuario recarga la página
             return redirect('servicios')
-    # GET = el usuario apenas abrió la página
+    # si no es POST, es GET: el usuario apenas abrió la página
     else:
-        # formulario vacío
+        # ServicioForm() sin datos: formulario vacío
         form = ServicioForm()
-    # dibuja el formulario (vacío o con errores)
+    # render: dibuja la plantilla, pasándole el formulario (vacío o con errores)
     return render(request, 'core/servicio_form.html', {'form': form, 'titulo_pagina': 'Nuevo servicio'})
 
 
-# @login_required: solo con sesión
+# @login_required: solo usuarios con sesión pueden editar
 @login_required
-# editar_servicio: no cambia respecto a la Semana 7
+# pk: el id que viene en la URL /servicios/<pk>/editar/
 def editar_servicio(request, pk):
-    # el id correcto Y que sea tuyo; si no, 404
+    # get_object_or_404 con DOS condiciones: el id correcto Y que el dueño sea el usuario actual
+    # si alguien intenta editar el servicio de otro cambiando el número en la URL, recibe un 404
     servicio = get_object_or_404(Servicio, pk=pk, propietario=request.user)
-    # POST = se enviaron cambios
+    # si el usuario envió el formulario con cambios, la petición llega como POST
     if request.method == 'POST':
-        # instance: actualiza ESE registro
+        # instance=servicio: el formulario actualiza ESE registro en vez de crear uno nuevo
         form = ServicioForm(request.POST, instance=servicio)
-        # valida los datos
+        # is_valid(): revisa tipos, campos obligatorios y tu clean_precio
         if form.is_valid():
-            # guarda el UPDATE en MySQL
+            # save(): guarda los cambios en MySQL (UPDATE)
             form.save()
-            # regresa al listado
+            # redirect: regresa al listado después de guardar
             return redirect('servicios')
-    # GET = se abrió la pantalla de edición
+    # si no es POST, es GET: se acaba de abrir la pantalla de edición
     else:
-        # formulario precargado
+        # formulario precargado con los datos actuales del servicio
         form = ServicioForm(instance=servicio)
-    # dibuja el mismo template de crear
+    # render: dibuja el mismo template de Crear, con título "Editar servicio"
     return render(request, 'core/servicio_form.html', {'form': form, 'titulo_pagina': 'Editar servicio'})
 
 
-# @login_required: solo con sesión
+# @login_required: solo usuarios con sesión iniciada pueden borrar
 @login_required
-# eliminar_servicio: CAMBIA; si el servicio ya está en una factura, PROTECT impide borrarlo y se avisa
+# eliminar_servicio: recibe el pk (id) desde la URL /servicios/<pk>/eliminar/
 def eliminar_servicio(request, pk):
-    # el id correcto Y que sea tuyo; si no, 404
+    # mismo candado que en editar: el id correcto Y que el dueño sea el usuario actual; si no, 404
     servicio = get_object_or_404(Servicio, pk=pk, propietario=request.user)
-    # solo se borra con el botón de confirmar (POST)
+    # solo se borra si llega un POST (el botón de confirmar), nunca con un simple GET
     if request.method == 'POST':
-        # try: intenta borrar
         try:
-            # delete(): borra la fila en MySQL
             servicio.delete()
-            # mensaje verde de confirmación
             messages.success(request, f'Se eliminó "{servicio.titulo}".')
-        # ProtectedError: Django lo lanza porque DetalleFactura.servicio tiene on_delete=PROTECT
         except ProtectedError:
-            # messages.error: mensaje rojo; el servicio sigue existiendo
             messages.error(request, f'No se puede eliminar "{servicio.titulo}": ya aparece en una factura.')
-        # en ambos casos regresa al listado
         return redirect('servicios')
-    # GET: solo muestra la pantalla de "¿Seguro?"
+    # si es GET, solo muestra la pantalla de "¿Seguro?"; todavía no borra nada
     return render(request, 'core/servicio_confirm_delete.html', {'servicio': servicio})
 
 
-# @login_required: solo con sesión
 @login_required
-# categorias: NUEVA; en la misma página se listan las categorías y se da de alta una nueva
 def categorias(request):
-    # POST = se envió el formulario de "Nueva categoría"
     if request.method == 'POST':
-        # reconstruye el formulario con lo tecleado
         form = CategoriaForm(request.POST)
-        # valida (incluye que el nombre no se repita, por unique=True)
         if form.is_valid():
-            # guarda la categoría en MySQL
             form.save()
-            # mensaje verde
             messages.success(request, 'Categoría creada.')
-            # recarga la misma página (evita reenvíos al recargar)
             return redirect('categorias')
-    # GET = se abrió la página
     else:
-        # formulario vacío
         form = CategoriaForm()
-    # annotate + Count: agrega a cada categoría cuántos servicios TUYOS tiene, en una sola consulta (GROUP BY)
-    lista = Categoria.objects.annotate(total_servicios=Count('servicios', filter=Q(servicios__propietario=request.user)))
-    # dibuja la página con el formulario y la lista
-    return render(request, 'core/categorias.html', {'form': form, 'categorias': lista})
+
+    categorias_usuario = Categoria.objects.annotate(
+        total_servicios=Count(
+            'servicios',
+            filter=Q(servicios__propietario=request.user),
+        )
+    )
+    return render(
+        request,
+        'core/categorias.html',
+        {'form': form, 'categorias': categorias_usuario},
+    )
 
 
-# @login_required: solo con sesión
 @login_required
-# editar_categoria: NUEVA; cambia el nombre o la descripción de una categoría
 def editar_categoria(request, pk):
-    # busca la categoría; si no existe, 404 (las categorías son un catálogo común para todos)
     categoria = get_object_or_404(Categoria, pk=pk)
-    # POST = se enviaron cambios
     if request.method == 'POST':
-        # instance: actualiza ESA categoría
         form = CategoriaForm(request.POST, instance=categoria)
-        # valida
         if form.is_valid():
-            # guarda el UPDATE
             form.save()
-            # mensaje verde
             messages.success(request, 'Categoría actualizada.')
-            # regresa a la lista
             return redirect('categorias')
-    # GET = se abrió la pantalla
     else:
-        # formulario precargado
         form = CategoriaForm(instance=categoria)
-    # dibuja el formulario de edición
+
     return render(request, 'core/categoria_form.html', {'form': form})
 
 
-# @login_required: solo con sesión
 @login_required
-# eliminar_categoria: NUEVA; solo acepta POST y respeta PROTECT
 def eliminar_categoria(request, pk):
-    # busca la categoría o da 404
     categoria = get_object_or_404(Categoria, pk=pk)
-    # solo se borra con el botón (POST), nunca con un enlace (GET)
     if request.method == 'POST':
-        # try: intenta borrar
         try:
-            # delete(): borra la fila
             categoria.delete()
-            # mensaje verde
             messages.success(request, f'Se eliminó la categoría "{categoria.nombre}".')
-        # ProtectedError: la categoría todavía tiene servicios (Servicio.categoria es PROTECT)
         except ProtectedError:
-            # mensaje rojo
             messages.error(request, f'No se puede eliminar "{categoria.nombre}": todavía tiene servicios.')
-    # en cualquier caso regresa a la lista
     return redirect('categorias')
 
 
-# @login_required: solo con sesión
 @login_required
-# facturas: NUEVA; lista tus facturas con su total calculado por MySQL
 def facturas(request):
-    # annotate: MySQL calcula para cada factura su total (SUM) y cuántos renglones tiene (COUNT) en UNA consulta
-    lista = (Factura.objects.filter(usuario=request.user)
-             # total: suma de cantidad × precio_unitario de sus renglones
-             .annotate(total=Sum(F('detalles__cantidad') * F('detalles__precio_unitario')),
-                       # partidas: número de renglones
-                       partidas=Count('detalles'))
-             # order_by: con annotate (GROUP BY) Django ignora el ordering del Meta; se repite aquí para paginar bien
-             .order_by('-fecha', '-id'))
-    # Paginator: páginas de 10 facturas
-    pagina = Paginator(lista, 10).get_page(request.GET.get('page'))
-    # dibuja la lista
+    lista_facturas = (
+        Factura.objects.filter(usuario=request.user)
+        .annotate(
+            total=Sum(F('detalles__cantidad') * F('detalles__precio_unitario')),
+            partidas=Count('detalles'),
+        )
+        .order_by('-fecha', '-id')
+    )
+    pagina = Paginator(lista_facturas, 10).get_page(request.GET.get('page'))
     return render(request, 'core/facturas.html', {'facturas': pagina})
 
 
-# @login_required: solo con sesión
 @login_required
-# crear_factura: NUEVA; guarda el encabezado y sus renglones juntos
 def crear_factura(request):
-    # factura nueva en memoria, ya con el usuario que la emite
     factura = Factura(usuario=request.user)
-    # POST = se envió el formulario
     if request.method == 'POST':
-        # form: el encabezado (cliente y fecha)
         form = FacturaForm(request.POST, instance=factura)
-        # formset: los renglones; form_kwargs manda el usuario a cada DetalleFacturaForm para filtrar sus servicios
-        formset = DetalleFormSet(request.POST, instance=factura, form_kwargs={'usuario': request.user})
-        # ambos deben ser válidos: datos del encabezado y al menos 1 renglón correcto
+        formset = DetalleFormSet(
+            request.POST,
+            instance=factura,
+            form_kwargs={'usuario': request.user},
+        )
         if form.is_valid() and formset.is_valid():
-            # transaction.atomic: si algo falla a la mitad, MySQL deshace TODO (no quedan facturas sin renglones)
             with transaction.atomic():
-                # guarda el encabezado; ahora la factura ya tiene id
                 factura = form.save()
-                # commit=False: arma los renglones sin guardarlos para completarles el precio
                 detalles = formset.save(commit=False)
-                # recorre cada renglón capturado
                 for detalle in detalles:
-                    # precio_unitario: se copia del servicio en este momento (precio histórico)
                     detalle.precio_unitario = detalle.servicio.precio
-                    # guarda el renglón ligado a la factura
                     detalle.save()
-            # mensaje verde con el folio
             messages.success(request, f'Factura {factura.folio} guardada.')
-            # va al detalle de la factura recién creada
             return redirect('detalle_factura', pk=factura.pk)
-    # GET = se abrió la página
     else:
-        # encabezado vacío
         form = FacturaForm(instance=factura)
-        # renglones vacíos, con la lista de servicios filtrada al usuario
-        formset = DetalleFormSet(instance=factura, form_kwargs={'usuario': request.user})
-    # dibuja el formulario
-    return render(request, 'core/factura_form.html', {'form': form, 'formset': formset})
+        formset = DetalleFormSet(
+            instance=factura,
+            form_kwargs={'usuario': request.user},
+        )
+
+    return render(
+        request,
+        'core/factura_form.html',
+        {'form': form, 'formset': formset},
+    )
 
 
-# @login_required: solo con sesión
 @login_required
-# detalle_factura: NUEVA; muestra una factura con sus renglones y su total
 def detalle_factura(request, pk):
-    # el id correcto Y que la hayas emitido tú; si no, 404
     factura = get_object_or_404(Factura, pk=pk, usuario=request.user)
-    # select_related: trae servicio y categoría de cada renglón en la misma consulta
     detalles = factura.detalles.select_related('servicio__categoria')
-    # aggregate: MySQL suma el total de la factura; "or 0" por si no tuviera renglones
-    total = detalles.aggregate(total=Sum(F('cantidad') * F('precio_unitario')))['total'] or 0
-    # dibuja el detalle
-    return render(request, 'core/factura_detalle.html', {'factura': factura, 'detalles': detalles, 'total': total})
+    total = detalles.aggregate(
+        total=Sum(F('cantidad') * F('precio_unitario'))
+    )['total'] or 0
+    return render(
+        request,
+        'core/factura_detalle.html',
+        {'factura': factura, 'detalles': detalles, 'total': total},
+    )
 
 
-# @login_required: solo con sesión
 @login_required
-# reportes: NUEVA; la lista de los 6 reportes con SQL escrito a mano
 def reportes(request):
-    # manda la lista CONSULTAS de reportes.py a la plantilla
-    return render(request, 'core/reportes.html', {'consultas': reportes_sql.CONSULTAS})
+    return render(
+        request,
+        'core/reportes.html',
+        {'consultas': reportes_sql.CONSULTAS},
+    )
 
 
-# @login_required: solo con sesión
 @login_required
-# reporte: NUEVA; ejecuta UNA consulta y la dibuja como tabla, sin importar cuál sea
 def reporte(request, clave):
-    # buscar: encuentra la consulta por su clave (la parte final de la URL)
     consulta = reportes_sql.buscar(clave)
-    # si no existe esa clave...
     if consulta is None:
-        # ...error 404
         raise Http404('Reporte no encontrado')
-    # parametros: el valor de %(uid)s; Django lo pasa a MySQL de forma segura
+
     parametros = {'uid': request.user.id}
-    # ver_plan: True si la URL trae ?plan=1 (botón "Ver plan EXPLAIN")
     ver_plan = request.GET.get('plan') == '1'
-    # EXPLAIN + la consulta: MySQL no ejecuta la consulta, explica CÓMO la ejecutaría (qué índices usa)
     sql = 'EXPLAIN ' + consulta['sql'] if ver_plan else consulta['sql']
-    # error: aquí se guarda el mensaje si MySQL rechaza el SQL
     error = None
-    # try: intenta ejecutar el SQL
+
     try:
-        # ejecutar_sql: devuelve nombres de columnas, filas y milisegundos
         columnas, filas, milisegundos = reportes_sql.ejecutar_sql(sql, parametros)
-    # DatabaseError: un error de SQL (columna mal escrita, coma de más, etc.)
-    except DatabaseError as e:
-        # se muestra en la página en vez de tumbar el sitio con un error 500
-        columnas, filas, milisegundos, error = [], [], 0, str(e)
-    # ?formato=csv: descarga del resultado
+    except DatabaseError as exc:
+        columnas, filas, milisegundos = [], [], 0
+        error = str(exc)
+
     if request.GET.get('formato') == 'csv' and error is None:
-        # content_type: le dice al navegador que es un archivo CSV en UTF-8
         respuesta = HttpResponse(content_type='text/csv; charset=utf-8')
-        # Content-Disposition: lo descarga con el nombre de la clave (ej. ingresos-por-categoria.csv)
         respuesta['Content-Disposition'] = f'attachment; filename="{clave}.csv"'
-        # '﻿': marca invisible para que Excel lea bien los acentos
-        respuesta.write('﻿')
-        # csv.writer: escribe renglones separados por comas en la respuesta
+        respuesta.write('\ufeff')
         escritor = csv.writer(respuesta)
-        # primer renglón: los nombres de las columnas
         escritor.writerow(columnas)
-        # después, cada fila del resultado
         escritor.writerows(filas)
-        # entrega el archivo
         return respuesta
-    # celdas: cada valor convertido a {'texto', 'numero'} para dibujarlo bonito y alinear los números
-    celdas = [[reportes_sql.formatear(valor) for valor in fila] for fila in filas]
-    # contexto: todo lo que la plantilla necesita
+
+    celdas = [
+        [reportes_sql.formatear(valor) for valor in fila]
+        for fila in filas
+    ]
     contexto = {
-        # consulta: título, técnica, descripción y SQL
         'consulta': consulta,
-        # sql_mostrado: el SQL que realmente se ejecutó (con EXPLAIN si se pidió)
         'sql_mostrado': sql.strip(),
-        # columnas: encabezados de la tabla
         'columnas': columnas,
-        # filas: las celdas ya formateadas
         'filas': celdas,
-        # milisegundos: redondeado a 1 decimal
         'milisegundos': round(milisegundos, 1),
-        # ver_plan: para marcar qué botón está activo
         'ver_plan': ver_plan,
-        # error: el mensaje de MySQL o None
         'error': error,
-    # cierra el contexto
     }
-    # dibuja la página del reporte
     return render(request, 'core/reporte.html', contexto)
 
 
-# registro: no cambia (Semana 6)
+# registro: la vista que atiende /registro/ (recibe la petición del navegador)
 def registro(request):
-    # POST = se envió el formulario de registro
+    # si el usuario envió el formulario (botón «Registrarme»), la petición llega como POST
     if request.method == 'POST':
-        # reconstruye el formulario
+        # reconstruye el formulario con los datos tecleados (usuario y contraseñas)
         form = UserCreationForm(request.POST)
-        # valida usuario y contraseñas
+        # is_valid(): revisa que el usuario no exista y que las 2 contraseñas coincidan y sean seguras
         if form.is_valid():
-            # crea el usuario con la contraseña hasheada
+            # save(): crea el User en MySQL, ya con la contraseña hasheada por Django
             usuario_nuevo = form.save()
-            # inicia sesión automáticamente
+            # login(): inicia sesión automáticamente con la cuenta recién creada
             login(request, usuario_nuevo)
-            # mensaje de bienvenida
+            # messages.success: mensaje verde de bienvenida que se verá una sola vez en la siguiente página
             messages.success(request, f'Cuenta creada. ¡Bienvenido, {usuario_nuevo.username}!')
-            # va al listado
+            # redirect: manda al usuario ya logueado al listado (name='servicios')
             return redirect('servicios')
-    # GET = se abrió la página
+    # si no es POST, es GET: el usuario apenas abrió la página
     else:
-        # formulario vacío
+        # formulario vacío para cuando la vista se abre por primera vez (GET)
         form = UserCreationForm()
-    # dibuja el registro
+    # render: dibuja registro.html con el formulario (vacío o con los errores)
     return render(request, 'core/registro.html', {'form': form})
 
 
-# iniciar_sesion: no cambia (Semana 6)
+# iniciar_sesion: la vista que atiende /login/
 def iniciar_sesion(request):
-    # POST = se enviaron usuario y contraseña
+    # si el usuario envió usuario y contraseña, la petición llega como POST
     if request.method == 'POST':
-        # el formulario de login necesita request
+        # AuthenticationForm necesita "request" además de los datos, para poder validar contra la BD
         form = AuthenticationForm(request, data=request.POST)
-        # valida contra la base
+        # is_valid(): aquí Django comprueba que el usuario exista y la contraseña sea correcta
         if form.is_valid():
-            # guarda la sesión
+            # get_user(): devuelve el User ya verificado · login(): guarda la sesión en una cookie
             login(request, form.get_user())
-            # mensaje verde
+            # messages.success: mensaje verde que confirma el inicio de sesión
             messages.success(request, 'Sesión iniciada correctamente.')
-            # va al listado
+            # redirect: tras iniciar sesión, lo manda al listado de servicios
             return redirect('servicios')
-    # GET = se abrió la página
+    # si no es POST, es GET: el usuario apenas abrió la página de login
     else:
-        # formulario vacío
+        # AuthenticationForm(): formulario vacío de usuario y contraseña
         form = AuthenticationForm()
-    # dibuja el login
+    # render: dibuja login.html con el formulario (vacío o con el error de credenciales)
     return render(request, 'core/login.html', {'form': form})
 
 
-# cerrar_sesion: no cambia (Semana 6)
+# cerrar_sesion: la vista que atiende /logout/
 def cerrar_sesion(request):
-    # invalida la sesión
+    # logout(request): invalida la sesión actual; request.user vuelve a ser AnonymousUser
     logout(request)
-    # mensaje informativo
+    # messages.info: guarda un mensaje que se muestra una única vez en la próxima página
     messages.info(request, 'Sesión cerrada correctamente.')
-    # va al login
+    # redirect: manda a la pantalla de login, donde se verá el mensaje
     return redirect('login')
