@@ -29,7 +29,7 @@ class Categoria(models.Model):
 class Servicio(models.Model):
     # propietario: el usuario dueño del servicio (Semana 6); no cambia
     propietario = models.ForeignKey(User, on_delete=models.CASCADE)
-
+    disponible = models.BooleanField(default=True)
     # titulo: texto corto y obligatorio; no cambia
     titulo = models.CharField(max_length=120)
 

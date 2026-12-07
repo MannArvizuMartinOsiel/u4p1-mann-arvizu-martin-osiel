@@ -66,7 +66,7 @@
         {# fila única con el aviso; colspan="3" la estira a lo ancho de las 3 columnas #}
         <tr>
           {# if query: el mensaje cambia si la lista está vacía por una búsqueda o porque no hay registros #}
-          <td colspan="3" class="text-center text-slate-500 py-6">{% if query %}No hay servicios que coincidan con "{{ query }}".{% else %}Aún no tienes servicios. ¡Crea el primero!{% endif %}</td>
+          <td colspan="4" class="text-center text-slate-500 py-6">{% if query %}No hay servicios que coincidan con "{{ query }}".{% else %}Aún no tienes servicios. ¡Crea el primero!{% endif %}</td>
         {# cierra la fila del aviso #}
         </tr>
         {# endfor: fin de la repetición #}
