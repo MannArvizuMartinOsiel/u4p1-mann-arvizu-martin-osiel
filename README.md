@@ -75,3 +75,6 @@ Mejorar una aplicación web existente mediante la incorporación de búsqueda, p
 ## Conclusión
 
 La práctica permite aplicar conceptos de desarrollo web con Django, gestionar sesiones de usuario y mejorar la presentación y organización de los registros mediante búsqueda y paginación.
+
+## revision de accesibilidad
+-hallazgo 1: los enlaces editar y eliminar son texto chico y estamuy pegados
