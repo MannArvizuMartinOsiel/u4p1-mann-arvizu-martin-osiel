@@ -9,3 +9,4 @@ __pycache__/
 # staticfiles/: NUEVO — carpeta que genera collectstatic; Render la crea de nuevo en cada deploy
 staticfiles/
 backup_final.json
+db.sqlite3
